@@ -23,9 +23,9 @@
   },
   "devDependencies": {
     "@types/google-apps-script": "^2",
-    "@types/node": "^25.6.0",
-    "rolldown": "^1.0.0-rc.15",
+    "@types/node": "^26.6.12",
+    "rolldown": "^1.6.0",
     "ts-node": "^10.9.2",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.18"
   }
 }
