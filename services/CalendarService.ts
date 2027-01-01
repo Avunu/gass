@@ -260,6 +260,73 @@ export class CalendarService {
     }
   }
 
+  /**
+   * Update a recurring series, or turn a single event into one. CalendarApp's `setTime` would drop
+   * the recurrence, so this goes through the Advanced Calendar API. Guests are only emailed when the
+   * guest list or the dates change.
+   */
+  async updateEventSeries(
+    eventId: string,
+    options: {
+      title?: string;
+      description?: string;
+      startTime: Date;
+      endTime: Date;
+      location?: string;
+      guests?: string[];
+      recurrenceRules: string[];
+    },
+  ): Promise<void> {
+    const events = getAdvancedCalendar().Events!;
+    const id = CalendarService.toApiEventId(eventId);
+    const existing = events.get(this.calendarId, id);
+
+    const patch: GoogleAppsScript.Calendar.Schema.Event = {};
+    if (options.title) patch.summary = options.title;
+    if (options.description) patch.description = options.description;
+    if (options.location) patch.location = options.location;
+
+    const datesChanged =
+      !CalendarService.isSameTime(existing.start?.dateTime, options.startTime) ||
+      !CalendarService.isSameTime(existing.end?.dateTime, options.endTime) ||
+      (existing.recurrence ?? []).join("\n") !== options.recurrenceRules.join("\n");
+    if (datesChanged) {
+      const timeZone = Session.getScriptTimeZone();
+      patch.start = { dateTime: CalendarService.formatDateTime(options.startTime), timeZone };
+      patch.end = { dateTime: CalendarService.formatDateTime(options.endTime), timeZone };
+      patch.recurrence = options.recurrenceRules;
+    }
+
+    let guestsChanged = false;
+    if (options.guests) {
+      const wanted = [...new Set(options.guests.map((g) => g.trim().toLowerCase()).filter(Boolean))];
+      const current = new Map((existing.attendees ?? []).map((a) => [(a.email ?? "").toLowerCase(), a]));
+      guestsChanged = wanted.length !== current.size || wanted.some((email) => !current.has(email));
+      // Reuse existing attendee records to preserve their RSVPs
+      if (guestsChanged) patch.attendees = wanted.map((email) => current.get(email) ?? { email });
+    }
+
+    events.patch(patch, this.calendarId, id, {
+      sendUpdates: datesChanged || guestsChanged ? "all" : "none",
+    });
+  }
+
+  private static isSameTime(current: string | undefined, wanted: Date): boolean {
+    return current !== undefined && new Date(current).getTime() === wanted.getTime();
+  }
+
+  /** Delete a recurring series as a whole, notifying its guests once. */
+  async deleteSeries(eventId: string): Promise<void> {
+    getAdvancedCalendar().Events!.remove(this.calendarId, CalendarService.toApiEventId(eventId), {
+      sendUpdates: "all",
+    });
+  }
+
+  /** CalendarApp event IDs carry an "@google.com" suffix that the Advanced API does not accept. */
+  private static toApiEventId(eventId: string): string {
+    return eventId.replace(/@google\.com$/, "");
+  }
+
   async deleteEvent(eventId: string): Promise<void> {
     const event = this.calendar.getEventById(eventId);
     if (event) {
