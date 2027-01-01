@@ -122,14 +122,22 @@ export abstract class Entry {
     this: (new () => T) & { _meta: IEntryMeta; _instances: Map<string, Entry> },
     filters: FilterCriteria,
   ): Promise<T[]> {
-    const cachedMatches = Array.from(this._instances.values()).filter((entry) =>
-      Object.entries(filters).every(([key, value]) =>
-        SheetService.evaluateFilter(entry[key] as SheetValue, value),
-      ),
-    );
+    // The cache may hold only some of the sheet's rows, so it can only answer lookups by name.
+    // Any other filter must read the sheet, or it could return a partial set of matches.
+    const isNameLookup =
+      typeof filters.name === "string" &&
+      Object.values(filters).every((value) => value === null || typeof value !== "object");
 
-    if (cachedMatches.length > 0) {
-      return cachedMatches as T[];
+    if (isNameLookup) {
+      const cachedMatches = Array.from(this._instances.values()).filter((entry) =>
+        Object.entries(filters).every(([key, value]) =>
+          SheetService.evaluateFilter(entry[key] as SheetValue, value),
+        ),
+      );
+
+      if (cachedMatches.length > 0) {
+        return cachedMatches as T[];
+      }
     }
 
     // Only pass the primary sort column if it exists
