@@ -271,6 +271,11 @@ export function evaluateFilter(value: SheetValue, filterValue: FilterValue): boo
     return value === filterValue;
   }
 
+  // A Date has no enumerable keys, so the operator loop below would match every row
+  if (filterValue instanceof Date) {
+    return value instanceof Date && value.getTime() === filterValue.getTime();
+  }
+
   // Handle $exists operator specially - before the null check
   if ("$exists" in filterValue) {
     const shouldExist = filterValue.$exists;
@@ -288,7 +293,7 @@ export function evaluateFilter(value: SheetValue, filterValue: FilterValue): boo
   }
 
   // Handle compound filters - all conditions must be true
-  const result = Object.entries(filterValue).every(([operator, compareValue]) => {
+  const result = Object.entries(filterValue as Record<string, any>).every(([operator, compareValue]) => {
     const opResult = (() => {
       switch (operator) {
         case "$lt":
